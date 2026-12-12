@@ -22,6 +22,7 @@ import {
 export default function TestScreen() {
   const [authCheckAvailable, setAuthCheckAvailable] = useState<string>("");
   const [strongBoxAvailable, setStrongBoxAvailable] = useState<boolean>(false);
+  const [strongBoxPostQuantumAvailable, setStrongBoxPostQuantumAvailable] = useState<boolean>(false);
   const [preferStrongBox, setPreferStrongBox] = useState<boolean>(false);
   const [requireAuthentication, setRequireAuthentication] =
     useState<boolean>(false);
@@ -85,6 +86,19 @@ export default function TestScreen() {
           }
           title="Strong Box Available"
         />
+        <Text
+          style={{
+            color: strongBoxPostQuantumAvailable ? "green" : "red",
+          }}
+        >
+          {strongBoxPostQuantumAvailable ? "Available" : "Not Available"}
+        </Text>
+        <Button
+          onPress={() =>
+            setStrongBoxPostQuantumAvailable(DeviceCrypto.isStrongBoxPostQuantumAvailable())
+          }
+          title="Strong Box Post Quantum Available"
+        />
       </Group>
       <Group name="Generate Key Pair (should return public key)">
         {DeviceCrypto.aliases().map((alias) => (
@@ -116,6 +130,14 @@ export default function TestScreen() {
               setAlgoType(itemValue as SigningAlgorithm | EncryptionAlgorithm)
             }
           >
+            <Picker.Item
+              label="ML-DSA-65"
+              value={SigningAlgorithm.ML_DSA_65}
+            />
+            <Picker.Item
+              label="ML-DSA-87"
+              value={SigningAlgorithm.ML_DSA_87}
+            />
             <Picker.Item
               label="ECDSA SECP256R1 SHA256"
               value={SigningAlgorithm.ECDSA_SECP256R1_SHA256}
@@ -337,7 +359,7 @@ export default function TestScreen() {
           onChangeText={setPeerPublicKey}
         />
       </Group>
-      <View style={{height: 500}}/>
+      <View style={{ height: 500 }} />
     </ScrollView>
   );
 }

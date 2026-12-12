@@ -24,6 +24,7 @@ function base64ToPem(base64: string, label = "DATA") {
 declare class DeviceCryptoModule extends NativeModule {
   isAuthCheckAvailable(): AuthCheckResult;
   isStrongBoxAvailable(): boolean;
+  isStrongBoxPostQuantumAvailable(): boolean;
   generateKeyPair(alias: string, o: any): GenerateKeyPairResult;
   getPublicKey(alias: string): string | null;
   removeKeyPair(alias: string): boolean;
@@ -53,6 +54,12 @@ export default {
    * @platform android 🤖
    */
   isStrongBoxAvailable: module.isStrongBoxAvailable,
+  /**
+   * Checks if the strong box post quantum is available.
+   * @returns The result of the operation.
+   * @platform android 🤖
+   */
+  isStrongBoxPostQuantumAvailable: module.isStrongBoxPostQuantumAvailable,
   /**
    * Creates a new ECDSA P‑256 key pair for the given alias, if it doesn’t already exist.
    * @param alias - The alias to use for the key pair.

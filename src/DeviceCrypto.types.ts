@@ -16,6 +16,8 @@ export enum AuthMethod {
 }
 
 export enum SigningAlgorithm {
+  ML_DSA_65 = "ML_DSA_65",
+  ML_DSA_87 = "ML_DSA_87",
   ECDSA_SECP256R1_SHA256 = "ECDSA_SECP256R1_SHA256",
   RSA_SHA256 = "RSA_SHA256",
   RSA_SHA256_PSS = "RSA_SHA256_PSS",
