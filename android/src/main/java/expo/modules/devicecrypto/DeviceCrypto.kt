@@ -15,6 +15,7 @@ import android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PSS
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_EC
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_RSA
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_ML_DSA_65
+import android.security.keystore.KeyProperties.KEY_ALGORITHM_ML_DSA_87
 import android.security.keystore.KeyProperties.PURPOSE_DECRYPT
 import android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
 import android.security.keystore.KeyProperties.PURPOSE_SIGN
@@ -167,12 +168,12 @@ class DeviceCryptoModule : Module() {
 
   private fun buildMLDSA(
     alias: String,
-    dimensions: Int,
+    algo: String,
     reqAuth: Boolean,
     reqUnlocked: Boolean,
     strongBox: Boolean
   ): KeyPairGenerator {
-    val kpg = KeyPairGenerator.getInstance(KEY_ALGORITHM_ML_DSA_65, "AndroidKeyStore")
+    val kpg = KeyPairGenerator.getInstance(algo, "AndroidKeyStore")
     val parameterSpec = KeyGenParameterSpec.Builder(
       alias,
       PURPOSE_SIGN
@@ -391,14 +392,14 @@ class DeviceCryptoModule : Module() {
     val kpg = when (algoType) {
       AlgorithmType.ML_DSA_65 -> buildMLDSA(
         alias = alias,
-        dimensions = 65,
+        algo = KEY_ALGORITHM_ML_DSA_65,
         reqAuth = reqAuth,
         reqUnlocked = reqUnlocked,
         strongBox = strongBoxPostQuantum
       )
       AlgorithmType.ML_DSA_87 -> buildMLDSA(
         alias = alias,
-        dimensions = 87,
+        algo = KEY_ALGORITHM_ML_DSA_87,
         reqAuth = reqAuth,
         reqUnlocked = reqUnlocked,
         strongBox = strongBoxPostQuantum
