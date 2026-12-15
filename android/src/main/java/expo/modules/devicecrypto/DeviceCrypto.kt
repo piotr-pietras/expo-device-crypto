@@ -2,6 +2,7 @@ package expo.modules.devicecrypto
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties.AUTH_BIOMETRIC_STRONG
@@ -144,7 +145,6 @@ class DeviceCryptoModule : Module() {
   }
 
   private fun isPostQuantumAvailable(): Boolean {
-    return true
     val pm = appContext.reactContext?.packageManager ?: return false
     return pm.hasSystemFeature(PackageManager.FEATURE_HARDWARE_KEYSTORE, 500)
   }
@@ -371,7 +371,14 @@ class DeviceCryptoModule : Module() {
     val reqAuth = o["reqAuth"] as Boolean
     val reqUnlocked = o["reqUnlocked"] as Boolean
     val algoType = AlgorithmType.valueOf(o["algoType"] as String)
-
+    val minSdk = when (algoType) {
+      AlgorithmType.ECIES_P256_AES256_GCM,
+      AlgorithmType.ECIES_P256_CHACHA20_POLY1305 -> Build.VERSION_CODES.S
+      else -> Build.VERSION_CODES.R
+    }
+    if (Build.VERSION.SDK_INT < minSdk) {
+      return GenerateKeyPairResult.NOT_AVAILABLE
+    }
     if (reqAuth && isAuthCheckAvailable() != AuthCheckResult.AVAILABLE) {
       throw Exception("NO_AUTH_AVAILABLE")
     }

@@ -2,6 +2,8 @@
 
 🔒 Hardware-backed cryptography for Expo apps using [Android Keystore](https://developer.android.com/privacy-and-security/keystore)/[Strong Box](https://developer.android.com/privacy-and-security/keystore#StrongBoxKeyMint) and Apple [Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave)/[Keychain](https://developer.apple.com/documentation/security/keychain-services).
 
+It also supports post-quantum signatures with [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) (FIPS 204), stored in the same hardware-backed keystores on Android 17+ and iOS 26+.
+
 ## Installation
 
 ```bash
@@ -34,9 +36,12 @@ If you want to allow Face ID on iOS, add this to your app config:
   <tbody>
     <tr>
       <td>
-        <code>ECDSA_SECP256R1_SHA256</code><br>
-        <strong>Curve:</strong> P-256 / secp256r1<br>
-        <strong>Hash:</strong> SHA-256
+        <code>ML_DSA_65</code><strong><em> (🧬post-quantum)</em></strong><br>
+        <strong>Parameter set:</strong> ML-DSA-65<br>
+        <strong>Security:</strong> NIST category 3<br>
+        <strong>Standard:</strong> FIPS 204<br>
+        <strong>Requires:</strong> 🤖 Android 17+ (API 37), 🍏 iOS 26+<br>
+        <a href="https://github.com/piotr-pietras/expo-device-crypto/blob/master/examples/ml_dsa.ts">💡see simple usage</a>
       </td>
       <td>
         <code>ECIES_P256_AES256_GCM</code><br>
@@ -48,10 +53,11 @@ If you want to allow Face ID on iOS, add this to your app config:
     </tr>
     <tr>
       <td>
-        <code>RSA_SHA256</code><br>
-        <strong>Key size:</strong> 2048 bits<br>
-        <strong>Padding:</strong> PKCS#1 v1.5<br>
-        <strong>Hash:</strong> SHA-256
+        <code>ML_DSA_87</code><strong><em> (🧬post-quantum)</em></strong><br>
+        <strong>Parameter set:</strong> ML-DSA-87<br>
+        <strong>Security:</strong> NIST category 5<br>
+        <strong>Standard:</strong> FIPS 204<br>
+        <strong>Requires:</strong> 🤖 Android 17+ (API 37), 🍏 iOS 26+
       </td>
       <td>
         <code>ECIES_P256_CHACHA20_POLY1305</code><br>
@@ -62,9 +68,8 @@ If you want to allow Face ID on iOS, add this to your app config:
     </tr>
     <tr>
       <td>
-        <code>RSA_SHA256_PSS</code><br>
-        <strong>Key size:</strong> 2048 bits<br>
-        <strong>Padding:</strong> RSA-PSS (MGF1)<br>
+        <code>ECDSA_SECP256R1_SHA256</code><br>
+        <strong>Curve:</strong> P-256 / secp256r1<br>
         <strong>Hash:</strong> SHA-256
       </td>
       <td>
@@ -75,8 +80,8 @@ If you want to allow Face ID on iOS, add this to your app config:
     </tr>
     <tr>
       <td>
-        <code>RSA_4096_SHA256</code><br>
-        <strong>Key size:</strong> 4096 bits<br>
+        <code>RSA_SHA256</code><br>
+        <strong>Key size:</strong> 2048 bits<br>
         <strong>Padding:</strong> PKCS#1 v1.5<br>
         <strong>Hash:</strong> SHA-256
       </td>
@@ -88,8 +93,8 @@ If you want to allow Face ID on iOS, add this to your app config:
     </tr>
     <tr>
       <td>
-        <code>RSA_4096_SHA256_PSS</code><br>
-        <strong>Key size:</strong> 4096 bits<br>
+        <code>RSA_SHA256_PSS</code><br>
+        <strong>Key size:</strong> 2048 bits<br>
         <strong>Padding:</strong> RSA-PSS (MGF1)<br>
         <strong>Hash:</strong> SHA-256
       </td>
@@ -100,12 +105,26 @@ If you want to allow Face ID on iOS, add this to your app config:
       </td>
     </tr>
     <tr>
-      <td></td>
+      <td>
+        <code>RSA_4096_SHA256</code><br>
+        <strong>Key size:</strong> 4096 bits<br>
+        <strong>Padding:</strong> PKCS#1 v1.5<br>
+        <strong>Hash:</strong> SHA-256
+      </td>
       <td>
         <code>RSA_4096_PKCS1</code><br>
         <strong>Key size:</strong> 4096 bits<br>
         <strong>Padding:</strong> PKCS#1 v1.5
       </td>
+    </tr>
+    <tr>
+      <td>
+        <code>RSA_4096_SHA256_PSS</code><br>
+        <strong>Key size:</strong> 4096 bits<br>
+        <strong>Padding:</strong> RSA-PSS (MGF1)<br>
+        <strong>Hash:</strong> SHA-256
+      </td>
+      <td></td>
     </tr>
 
   </tbody>
@@ -208,20 +227,21 @@ const decrypted = await DeviceCrypto.decrypt(alias, encrypted, {
 - `isStrongBoxAvailable(): boolean`
   - Returns `true` if StrongBox Keystore is supported on the device.
 
+- `isStrongBoxPostQuantumAvailable(): boolean`
+  - Returns `true` if StrongBox Keystore supports post-quantum algorithms (ML-DSA) on the device.
+
 ## Important
 
-### 🤖 Android version requirements
+### 🤖 Android min version requirements
 
-Key generation and biometric prompts call Android APIs that are newer than the `minSdk` many Expo apps still use (often 24). This module does not guard those calls, so on older phones they crash instead of returning an error.
+`generateKeyPair` returns `NOT_AVAILABLE` when the device is older than the Keystore APIs that generation uses:
 
-- Every `generateKeyPair` calls `setUnlockedDeviceRequired` and `setIsStrongBoxBacked`, which need Android 9 (API 28).
-- `requireAuthentication: true` also calls `setUserAuthenticationParameters`, which needs Android 11 (API 30).
-- Auth prompts for `sign`, `encrypt`, and `decrypt` use `BiometricPrompt` with `DEVICE_CREDENTIAL` (`PASSCODE` or `PASSCODE_OR_BIOMETRIC`). That combination needs Android 11 (API 30).
-- ECIES key generation uses `PURPOSE_AGREE_KEY`, which needs Android 12 (API 31).
+- `ML_DSA_65` and `ML_DSA_87` need Android 17 (API 37) and a Trusted Execution Environment running KeyMint 5 or later (`PackageManager.FEATURE_HARDWARE_KEYSTORE` >= 500). An Android Virtual Device, even with an Android 17 system image, may not implement KeyMint 5, so test ML-DSA on a physical device.
+- Every other algorithm needs Android 11 (API 30). That covers `setUnlockedDeviceRequired`, `setIsStrongBoxBacked`, and `setUserAuthenticationParameters`. ECIES needs Android 12 (API 31) because it uses `PURPOSE_AGREE_KEY`.
 
 ### 🤖 Enable Strong Box on Android
 
-Use `preferStrongBox: true` when generating a key pair to request [StrongBox-backed](https://developer.android.com/privacy-and-security/keystore#StrongBoxKeyMint) key storage when the device supports it.
+Use `preferStrongBox: true` when generating a key pair to request [StrongBox-backed](https://developer.android.com/privacy-and-security/keystore#StrongBoxKeyMint) key storage when the device supports it. For post-quantum algorithms, check StrongBox with `isStrongBoxPostQuantumAvailable()` instead of `isStrongBoxAvailable()`.
 
 ```ts
 import DeviceCrypto, { SigningAlgorithm } from "expo-device-crypto";
@@ -230,6 +250,7 @@ const alias = "user-signing-key";
 
 // Optional: check availability first.
 const hasStrongBox = DeviceCrypto.isStrongBoxAvailable();
+// for post quantum use DeviceCrypto.isStrongBoxPostQuantumAvailable()
 
 await DeviceCrypto.generateKeyPair(alias, {
   algorithmType: SigningAlgorithm.ECDSA_SECP256R1_SHA256,
@@ -243,7 +264,7 @@ RSA-4096 is always stored in the TEE. [StrongBox only supports RSA 2048](https:/
 
 ### 🍏 Secure Enclave support on iOS
 
-On iOS, only NIST P-256 curve's keys can use the [Secure Enclave processor](https://developer.apple.com/documentation/security/ksecattrtokenidsecureenclave?utm_source=chatgpt.com#Discussion). RSA private-key operations are software-backed and handled by Apple’s system cryptographic services, which still provide strong isolation and protection.
+On iOS, EC keys and ML-DSA (`ML_DSA_65`, `ML_DSA_87`) use the [Secure Enclave](https://developer.apple.com/documentation/security/ksecattrtokenidsecureenclave?utm_source=chatgpt.com#Discussion). Only RSA private-key operations are software-backed, handled by Apple’s system cryptographic services, which still provide strong isolation and protection.
 
 ### 🎛 ECIES - EC encryption schema
 
