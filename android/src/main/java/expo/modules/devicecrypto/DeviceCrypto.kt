@@ -2,6 +2,7 @@ package expo.modules.devicecrypto
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties.AUTH_BIOMETRIC_STRONG
@@ -14,6 +15,8 @@ import android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PKCS1
 import android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PSS
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_EC
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_RSA
+import android.security.keystore.KeyProperties.KEY_ALGORITHM_ML_DSA_65
+import android.security.keystore.KeyProperties.KEY_ALGORITHM_ML_DSA_87
 import android.security.keystore.KeyProperties.PURPOSE_DECRYPT
 import android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
 import android.security.keystore.KeyProperties.PURPOSE_SIGN
@@ -66,6 +69,8 @@ enum class AuthMethod {
 }
 
 enum class AlgorithmType {
+  ML_DSA_65,
+  ML_DSA_87,
   ECDSA_SECP256R1_SHA256,
   RSA_2048_PKCS1,
   RSA_2048_OAEP_SHA1,
@@ -79,6 +84,16 @@ enum class AlgorithmType {
   RSA_4096_SHA256_PSS
 }
 
+enum class PostQuantumAlgorithmType {
+  ML_DSA_65,
+  ML_DSA_87;
+
+  companion object {
+    private val names = entries.map { it.name }.toSet()
+    operator fun contains(algo: AlgorithmType) = algo.name in names
+  }
+}
+
 enum class Purpose {
   ENCRYPT,
   SIGN,
@@ -87,6 +102,8 @@ enum class Purpose {
 class DeviceCryptoModule : Module() {
   private fun toAndroidAlgo(algorithm: AlgorithmType): String {
     return when (algorithm) {
+      AlgorithmType.ML_DSA_65 -> "ML-DSA-65"
+      AlgorithmType.ML_DSA_87 -> "ML-DSA-87"
       AlgorithmType.ECDSA_SECP256R1_SHA256 -> "SHA256withECDSA"
       AlgorithmType.RSA_2048_PKCS1 -> "RSA/ECB/PKCS1Padding"
       AlgorithmType.RSA_4096_PKCS1 -> "RSA/ECB/PKCS1Padding"
@@ -115,7 +132,7 @@ class DeviceCryptoModule : Module() {
     }
   }
 
-  private fun isKeyStoreAvailable(): Boolean {
+  private fun isAvailable(): Boolean {
     val pm = appContext.reactContext?.packageManager ?: return false
     val hardwareKeystore = pm.hasSystemFeature(PackageManager.FEATURE_HARDWARE_KEYSTORE)
     return hardwareKeystore
@@ -125,6 +142,16 @@ class DeviceCryptoModule : Module() {
     val pm = appContext.reactContext?.packageManager ?: return false
     val strongboxKeystore = pm.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
     return strongboxKeystore
+  }
+
+  private fun isPostQuantumAvailable(): Boolean {
+    val pm = appContext.reactContext?.packageManager ?: return false
+    return pm.hasSystemFeature(PackageManager.FEATURE_HARDWARE_KEYSTORE, 500)
+  }
+
+  private fun isStrongBoxPostQuantumAvailable(): Boolean {
+    val pm = appContext.reactContext?.packageManager ?: return false
+    return pm.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE, 500)
   }
 
   private fun isKeyStoreRequireAuthentication(entry: KeyStore.PrivateKeyEntry): Boolean {
@@ -137,6 +164,33 @@ class DeviceCryptoModule : Module() {
     return KeyStore.getInstance("AndroidKeyStore").apply {
       load(null)
     }.getEntry(alias, null)
+  }
+
+  private fun buildMLDSA(
+    alias: String,
+    algo: String,
+    reqAuth: Boolean,
+    reqUnlocked: Boolean,
+    strongBox: Boolean
+  ): KeyPairGenerator {
+    val kpg = KeyPairGenerator.getInstance(algo, "AndroidKeyStore")
+    val parameterSpec = KeyGenParameterSpec.Builder(
+      alias,
+      PURPOSE_SIGN
+    ).run {
+      setIsStrongBoxBacked(strongBox)
+      setUserAuthenticationRequired(reqAuth)
+      setUnlockedDeviceRequired(reqUnlocked)
+      if (reqAuth) {
+        setUserAuthenticationParameters(
+          30,
+          AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL
+        )
+      }
+      build()
+    }
+    kpg.initialize(parameterSpec)
+    return kpg
   }
 
   private fun buildECDSA(
@@ -316,21 +370,47 @@ class DeviceCryptoModule : Module() {
   private fun generateKeyPair(alias: String, o: Map<String, Any?>): GenerateKeyPairResult {
     val reqAuth = o["reqAuth"] as Boolean
     val reqUnlocked = o["reqUnlocked"] as Boolean
+    val algoType = AlgorithmType.valueOf(o["algoType"] as String)
+    val minSdk = when (algoType) {
+      AlgorithmType.ECIES_P256_AES256_GCM,
+      AlgorithmType.ECIES_P256_CHACHA20_POLY1305 -> Build.VERSION_CODES.S
+      else -> Build.VERSION_CODES.R
+    }
+    if (Build.VERSION.SDK_INT < minSdk) {
+      return GenerateKeyPairResult.NOT_AVAILABLE
+    }
     if (reqAuth && isAuthCheckAvailable() != AuthCheckResult.AVAILABLE) {
       throw Exception("NO_AUTH_AVAILABLE")
     }
-    if (!isKeyStoreAvailable()) {
+    if (!isAvailable()) {
+      return GenerateKeyPairResult.NOT_AVAILABLE
+    }
+    if (algoType in PostQuantumAlgorithmType && !isPostQuantumAvailable()) {
       return GenerateKeyPairResult.NOT_AVAILABLE
     }
     if (getKeyStoreEntry(alias) != null) {
       return GenerateKeyPairResult.KEY_PAIR_ALREADY_EXISTS
     }
 
-    val algoType = AlgorithmType.valueOf(o["algoType"] as String)
     val preferStrongBox = o["preferStrongBox"] as Boolean
     val strongBox = preferStrongBox && isStrongBoxAvailable()
+    val strongBoxPostQuantum = preferStrongBox && isStrongBoxPostQuantumAvailable()
 
     val kpg = when (algoType) {
+      AlgorithmType.ML_DSA_65 -> buildMLDSA(
+        alias = alias,
+        algo = KEY_ALGORITHM_ML_DSA_65,
+        reqAuth = reqAuth,
+        reqUnlocked = reqUnlocked,
+        strongBox = strongBoxPostQuantum
+      )
+      AlgorithmType.ML_DSA_87 -> buildMLDSA(
+        alias = alias,
+        algo = KEY_ALGORITHM_ML_DSA_87,
+        reqAuth = reqAuth,
+        reqUnlocked = reqUnlocked,
+        strongBox = strongBoxPostQuantum
+      )
       AlgorithmType.ECDSA_SECP256R1_SHA256 -> buildECDSA(
         alias = alias,
         digest = DIGEST_SHA256,
@@ -587,7 +667,15 @@ class DeviceCryptoModule : Module() {
       }
     }
 
-    if (!reqAuth) {
+    val usesPublicKey = when (algoType) {
+      AlgorithmType.RSA_2048_OAEP_SHA1,
+      AlgorithmType.RSA_4096_OAEP_SHA1,
+      AlgorithmType.RSA_2048_PKCS1,
+      AlgorithmType.RSA_4096_PKCS1 -> true
+      else -> false
+    }
+
+    if (!reqAuth || usesPublicKey) {
       runEncryption(cipher)
       return
     } else {
@@ -700,6 +788,10 @@ class DeviceCryptoModule : Module() {
 
     Function("isStrongBoxAvailable") { ->
       return@Function isStrongBoxAvailable()
+    }
+
+    Function("isStrongBoxPostQuantumAvailable") { ->
+      return@Function isStrongBoxPostQuantumAvailable()
     }
 
     Function("generateKeyPair") { alias: String, o: Map<String, Any?> ->
