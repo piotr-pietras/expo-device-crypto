@@ -667,7 +667,15 @@ class DeviceCryptoModule : Module() {
       }
     }
 
-    if (!reqAuth) {
+    val usesPublicKey = when (algoType) {
+      AlgorithmType.RSA_2048_OAEP_SHA1,
+      AlgorithmType.RSA_4096_OAEP_SHA1,
+      AlgorithmType.RSA_2048_PKCS1,
+      AlgorithmType.RSA_4096_PKCS1 -> true
+      else -> false
+    }
+
+    if (!reqAuth || usesPublicKey) {
       runEncryption(cipher)
       return
     } else {
