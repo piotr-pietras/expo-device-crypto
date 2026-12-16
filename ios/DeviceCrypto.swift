@@ -21,7 +21,11 @@ enum AuthMethod: String {
   case PASSCODE_OR_BIOMETRIC = "PASSCODE_OR_BIOMETRIC"
 }
 
+private let mlDSAKeychainService = "com.devicecrypto.mldsa"
+
 enum AlgorithmType: String {
+  case ML_DSA_65 = "ML_DSA_65"
+  case ML_DSA_87 = "ML_DSA_87"
   case ECDSA_SECP256R1_SHA256 = "ECDSA_SECP256R1_SHA256"
   case RSA_2048_PKCS1 = "RSA_2048_PKCS1"
   case RSA_2048_OAEP_SHA1 = "RSA_2048_OAEP_SHA1"
@@ -62,6 +66,12 @@ public class DeviceCryptoModule: Module {
       return .rsaSignatureMessagePKCS1v15SHA256
     case .RSA_4096_SHA256_PSS:
       return .rsaSignatureMessagePSSSHA256
+    case .ML_DSA_65, .ML_DSA_87:
+      throw NSError(
+        domain: "DeviceCrypto",
+        code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "INVALID_ALGORITHM_TYPE"]
+      )
     }
   }
 
@@ -83,6 +93,112 @@ public class DeviceCryptoModule: Module {
     let status = SecItemCopyMatching(query as CFDictionary, &item)
     guard status == errSecSuccess else { return nil }
     return (item as! SecKey)
+  }
+
+  private func getMLDSAQuery(alias: String? = nil) -> [String: Any] {
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: mlDSAKeychainService,
+    ]
+    if let alias {
+      query[kSecAttrAccount as String] = alias
+    }
+    return query
+  }
+
+  private func getMLDSAByAlias(_ alias: String) -> MLDSAStoredKey? {
+    var query = self.getMLDSAQuery(alias: alias)
+    query[kSecReturnData as String] = true
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data else { return nil }
+    return MLDSAStoredKey(encoded: data)
+  }
+
+  private func getMLDSAAliases() -> [String] {
+    var query = self.getMLDSAQuery()
+    query[kSecMatchLimit as String] = kSecMatchLimitAll
+    query[kSecReturnAttributes as String] = true
+
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    guard status == errSecSuccess else { return [] }
+
+    let items = (result as? [[String: Any]]) ?? []
+    return items.compactMap { $0[kSecAttrAccount as String] as? String }
+  }
+
+  @available(iOS 26.0, tvOS 26.0, *)
+  private func buildMLDSA(alias: String, dimensions: Int, reqAuth: Bool, authMethod: AuthMethod, reqUnlocked: Bool) throws {
+    let accessFlags: SecAccessControlCreateFlags
+    if reqAuth {
+      switch authMethod {
+        case .PASSCODE:
+          accessFlags = [.privateKeyUsage, .devicePasscode]
+        case .PASSCODE_OR_BIOMETRIC:
+          accessFlags = [.privateKeyUsage, .userPresence]
+      }
+    } else {
+      accessFlags = .privateKeyUsage
+    }
+
+    let lockPolicy = reqUnlocked
+      ? kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
+    let access = SecAccessControlCreateWithFlags(
+      kCFAllocatorDefault,
+      lockPolicy,
+      accessFlags,
+      nil
+    )!
+
+    let algorithm: AlgorithmType
+    let publicKey: Data
+    let privateBlob: Data
+    switch dimensions {
+      case 65:
+        algorithm = .ML_DSA_65
+        let privateKey = try SecureEnclave.MLDSA65.PrivateKey(accessControl: access)
+        publicKey = privateKey.publicKey.rawRepresentation
+        privateBlob = privateKey.dataRepresentation
+      case 87:
+        algorithm = .ML_DSA_87
+        let privateKey = try SecureEnclave.MLDSA87.PrivateKey(accessControl: access)
+        publicKey = privateKey.publicKey.rawRepresentation
+        privateBlob = privateKey.dataRepresentation
+      default:
+        throw NSError(
+          domain: "DeviceCrypto",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "INVALID_ALGORITHM_TYPE"]
+        )
+    }
+
+    guard let stored = MLDSAStoredKey(
+      algorithm: algorithm,
+      publicKey: publicKey,
+      privateBlob: privateBlob
+    ) else {
+      throw NSError(
+        domain: "DeviceCrypto",
+        code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "INVALID_PUBLIC_KEY"]
+      )
+    }
+
+    var query = self.getMLDSAQuery(alias: alias)
+    query[kSecAttrAccessible as String] = lockPolicy
+    query[kSecValueData as String] = stored.encoded()
+
+    let status = SecItemAdd(query as CFDictionary, nil)
+    guard status == errSecSuccess else {
+      throw NSError(
+        domain: "DeviceCrypto",
+        code: Int(status),
+        userInfo: [NSLocalizedDescriptionKey: "KEY_STORE_ERROR"]
+      )
+    }
   }
 
   private func buildECDSA(alias: String, reqAuth: Bool, authMethod: AuthMethod, reqUnlocked: Bool) throws {
@@ -276,11 +392,23 @@ public class DeviceCryptoModule: Module {
     }
 
     let secKey = self.getSecKeyByAlias(alias, keyClass: kSecAttrKeyClassPublic)
-    if secKey != nil {
+    let mlDSAKey = self.getMLDSAByAlias(alias)
+    if secKey != nil || mlDSAKey != nil {
       return SecureSigningModuleResult.KEY_PAIR_ALREADY_EXISTS.rawValue
     }
 
     switch algoType {
+      case .ML_DSA_65, .ML_DSA_87:
+        guard #available(iOS 26.0, tvOS 26.0, *) else {
+          return SecureSigningModuleResult.NOT_AVAILABLE.rawValue
+        }
+        try self.buildMLDSA(
+          alias: alias,
+          dimensions: algoType == .ML_DSA_65 ? 65 : 87,
+          reqAuth: reqAuth,
+          authMethod: authMethod!,
+          reqUnlocked: reqUnlocked
+        )
       case .ECDSA_SECP256R1_SHA256:
         try self.buildECDSA(alias: alias, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_2048_PKCS1:
@@ -321,7 +449,9 @@ public class DeviceCryptoModule: Module {
     let publicQuery = self.getSecKeyQuery(alias, keyClass: kSecAttrKeyClassPublic, returnRef: false)
     let publicStatus = SecItemDelete(publicQuery as CFDictionary)
 
-    return privateStatus == errSecSuccess || publicStatus == errSecSuccess
+    let mlStatus = SecItemDelete(self.getMLDSAQuery(alias: alias) as CFDictionary)
+
+    return privateStatus == errSecSuccess || publicStatus == errSecSuccess || mlStatus == errSecSuccess
   }
 
   private func getAliases() -> [String] {
@@ -334,21 +464,26 @@ public class DeviceCryptoModule: Module {
 
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
-    guard status == errSecSuccess else { return [] }
-
-    let items = (result as? [[String: Any]]) ?? []
-    return items.compactMap { attrs in
+    let items = status == errSecSuccess ? (result as? [[String: Any]]) ?? [] : []
+    let secAliases = items.compactMap { attrs in
       let tagKey = kSecAttrApplicationTag as String
       if let tagString = attrs[tagKey] as? String {
         return tagString
       }
       return nil
     }
+    let mlAliases = self.getMLDSAAliases()
+
+    return secAliases + mlAliases
   }
 
   private func getPublicKey(alias: String) -> String? {
     let secKey = self.getSecKeyByAlias(alias, keyClass: kSecAttrKeyClassPublic)
-    guard let secKey else { return nil }
+    guard let secKey else {
+      guard let record = self.getMLDSAByAlias(alias) else { return nil }
+      return mlDsaPublicKeyToSPKI(record.publicKey, parameterSet: record.parameterSet)?
+        .base64EncodedString()
+    }
 
     let publicKey = SecKeyCopyPublicKey(secKey)!
 
@@ -374,10 +509,37 @@ public class DeviceCryptoModule: Module {
   }
 
   private func sign(alias: String, data: String, o: [String: Any]) throws -> String? {
+    let algoType = AlgorithmType(rawValue: o["algoType"] as! String)
+
+    if algoType == .ML_DSA_65 {
+      guard #available(iOS 26.0, tvOS 26.0, *) else {
+        throw NSError(
+          domain: "DeviceCrypto",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "NOT_AVAILABLE"]
+        )
+      }
+      guard let record = self.getMLDSAByAlias(alias) else { return nil }
+      let signature = try SecureEnclave.MLDSA65.PrivateKey(dataRepresentation: record.privateBlob)
+        .signature(for: Data(data.utf8))
+      return signature.base64EncodedString()
+    } else if algoType == .ML_DSA_87 {
+      guard #available(iOS 26.0, tvOS 26.0, *) else {
+        throw NSError(
+          domain: "DeviceCrypto",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "NOT_AVAILABLE"]
+        )
+      }
+      guard let record = self.getMLDSAByAlias(alias) else { return nil }
+      let signature = try SecureEnclave.MLDSA87.PrivateKey(dataRepresentation: record.privateBlob)
+        .signature(for: Data(data.utf8))
+      return signature.base64EncodedString()
+    }
+
     let secKey = self.getSecKeyByAlias(alias, keyClass: kSecAttrKeyClassPrivate)
     guard let secKey else { return nil }
 
-    let algoType = AlgorithmType(rawValue: o["algoType"] as! String)
     let algo = try self.toiOSAlgo(algorithm: algoType!)
 
     var signingError: Unmanaged<CFError>?
@@ -398,13 +560,40 @@ public class DeviceCryptoModule: Module {
   }
 
   private func verify(alias: String, data: String, signature: String, o: [String: Any]) throws -> Bool? {
+    let algoType = AlgorithmType(rawValue: o["algoType"] as! String)
+
+    if algoType == .ML_DSA_65 {
+      guard #available(iOS 26.0, tvOS 26.0, *) else {
+        throw NSError(
+          domain: "DeviceCrypto",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "NOT_AVAILABLE"]
+        )
+      }
+      guard let record = self.getMLDSAByAlias(alias) else { return nil }
+      guard let signatureData = Data(base64Encoded: signature) else { return nil }
+      let publicKey = try MLDSA65.PublicKey(rawRepresentation: record.publicKey)
+      return publicKey.isValidSignature(signatureData, for: Data(data.utf8))
+    } else if algoType == .ML_DSA_87 {
+      guard #available(iOS 26.0, tvOS 26.0, *) else {
+        throw NSError(
+          domain: "DeviceCrypto",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "NOT_AVAILABLE"]
+        )
+      }
+      guard let record = self.getMLDSAByAlias(alias) else { return nil }
+      guard let signatureData = Data(base64Encoded: signature) else { return nil }
+      let publicKey = try MLDSA87.PublicKey(rawRepresentation: record.publicKey)
+      return publicKey.isValidSignature(signatureData, for: Data(data.utf8))
+    }
+
     let secKey = self.getSecKeyByAlias(alias, keyClass: kSecAttrKeyClassPublic)
     guard let secKey else { return nil }
 
     guard let publicKey = SecKeyCopyPublicKey(secKey) else { return nil }
     guard let signatureData = Data(base64Encoded: signature) else { return nil }
 
-    let algoType = AlgorithmType(rawValue: o["algoType"] as! String)
     let algo = try self.toiOSAlgo(algorithm: algoType!)
 
     let valid = SecKeyVerifySignature(
