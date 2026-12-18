@@ -1,8 +1,8 @@
 ## `expo-device-crypto`
 
-🔒 Hardware-backed cryptography for Expo apps using [Android Keystore](https://developer.android.com/privacy-and-security/keystore)/[Strong Box](https://developer.android.com/privacy-and-security/keystore#StrongBoxKeyMint) and Apple [Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave)/[Keychain](https://developer.apple.com/documentation/security/keychain-services).
+🔒 Hardware-backed signatures and encryption for Expo and React Native, using the [Android Keystore](https://developer.android.com/privacy-and-security/keystore)/[StrongBox](https://developer.android.com/privacy-and-security/keystore#StrongBoxKeyMint) and the Apple [Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave)/[Keychain](https://developer.apple.com/documentation/security/keychain-services).
 
-It also supports post-quantum signatures with [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) (FIPS 204), stored in the same hardware-backed keystores on Android 17+ and iOS 26+.
+It also supports post-quantum signatures (PQC) with [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) (FIPS 204, formerly CRYSTALS-Dilithium), stored in the same hardware-backed keystores on Android 17+ and iOS 26+.
 
 ## Installation
 
@@ -139,6 +139,7 @@ import DeviceCrypto, {
   AuthCheckResult,
   AuthMethod,
   EncryptionAlgorithm,
+  GenerateKeyPairResult,
 } from "expo-device-crypto";
 
 const alias = "user-encryption-key";
@@ -153,11 +154,15 @@ if (authStatus !== AuthCheckResult.AVAILABLE) {
 }
 
 // 2) Generate an auth-protected RSA key pair
-await DeviceCrypto.generateKeyPair(alias, {
+const result = await DeviceCrypto.generateKeyPair(alias, {
   algorithmType,
   requireAuthentication: true,
   authMethod, // iOS: defined at key generation;
 });
+
+if (result === GenerateKeyPairResult.NOT_AVAILABLE) {
+  throw new Error("Features are not supported by this device");
+}
 
 // 3) Optional: retrieve/share public key with backend
 const publicKeyPem = DeviceCrypto.getPublicKey(alias);
