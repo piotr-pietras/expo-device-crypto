@@ -2,6 +2,7 @@ import DeviceCrypto, {
   AuthCheckResult,
   AuthMethod,
   EncryptionAlgorithm,
+  GenerateKeyPairResult,
 } from "expo-device-crypto";
 
 const alias1 = "ecies-alice";
@@ -17,16 +18,23 @@ if (authStatus !== AuthCheckResult.AVAILABLE) {
 }
 
 // 2) Each party generates an auth-protected EC key pair
-await DeviceCrypto.generateKeyPair(alias1, {
+const result1 = await DeviceCrypto.generateKeyPair(alias1, {
   algorithmType,
   requireAuthentication: true,
   authMethod, // iOS: defined at key generation
 });
-await DeviceCrypto.generateKeyPair(alias2, {
+const result2 = await DeviceCrypto.generateKeyPair(alias2, {
   algorithmType,
   requireAuthentication: true,
   authMethod,
 });
+
+if (
+  result1 === GenerateKeyPairResult.NOT_AVAILABLE ||
+  result2 === GenerateKeyPairResult.NOT_AVAILABLE
+) {
+  throw new Error("Features are not supported by this device");
+}
 
 // 3) Exchange public keys
 const pk1 =

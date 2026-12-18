@@ -1,4 +1,7 @@
-import DeviceCrypto, { EncryptionAlgorithm } from "expo-device-crypto";
+import DeviceCrypto, {
+  EncryptionAlgorithm,
+  GenerateKeyPairResult,
+} from "expo-device-crypto";
 
 const alias1 = "ecies-alice";
 const alias2 = "ecies-bob";
@@ -6,8 +9,15 @@ const dataToEncrypt = "Sensitive data";
 const algorithmType = EncryptionAlgorithm.ECIES_P256_AES256_GCM;
 
 // 1) Each party generates their own EC key pair
-await DeviceCrypto.generateKeyPair(alias1, { algorithmType });
-await DeviceCrypto.generateKeyPair(alias2, { algorithmType });
+const result1 = await DeviceCrypto.generateKeyPair(alias1, { algorithmType });
+const result2 = await DeviceCrypto.generateKeyPair(alias2, { algorithmType });
+
+if (
+  result1 === GenerateKeyPairResult.NOT_AVAILABLE ||
+  result2 === GenerateKeyPairResult.NOT_AVAILABLE
+) {
+  throw new Error("Features are not supported by this device");
+}
 
 // 2) Exchange public keys
 const pk1 =

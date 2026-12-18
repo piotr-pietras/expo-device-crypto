@@ -1,13 +1,20 @@
-import DeviceCrypto, { SigningAlgorithm } from "expo-device-crypto";
+import DeviceCrypto, {
+  GenerateKeyPairResult,
+  SigningAlgorithm,
+} from "expo-device-crypto";
 
 const alias = "user-signing-key";
 const payload = "Sign this challenge payload";
 const algorithmType = SigningAlgorithm.RSA_SHA256;
 
 // 1) Generate an auth-protected ECDSA key pair
-await DeviceCrypto.generateKeyPair(alias, {
+const result = await DeviceCrypto.generateKeyPair(alias, {
   algorithmType,
 });
+
+if (result === GenerateKeyPairResult.NOT_AVAILABLE) {
+  throw new Error("Features are not supported by this device");
+}
 
 // 2) Optional: share public key with backend
 const publicKeyPem = DeviceCrypto.getPublicKey(alias);

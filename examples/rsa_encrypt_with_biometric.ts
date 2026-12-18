@@ -2,6 +2,7 @@ import DeviceCrypto, {
   AuthCheckResult,
   AuthMethod,
   EncryptionAlgorithm,
+  GenerateKeyPairResult,
 } from "expo-device-crypto";
 
 const alias = "user-encryption-key";
@@ -16,11 +17,15 @@ if (authStatus !== AuthCheckResult.AVAILABLE) {
 }
 
 // 2) Generate an auth-protected RSA key pair
-await DeviceCrypto.generateKeyPair(alias, {
+const result = await DeviceCrypto.generateKeyPair(alias, {
   algorithmType,
   requireAuthentication: true,
   authMethod, // iOS: defined at key generation;
 });
+
+if (result === GenerateKeyPairResult.NOT_AVAILABLE) {
+  throw new Error("Features are not supported by this device");
+}
 
 // 3) Optional: retrieve/share public key with backend
 const publicKeyPem = DeviceCrypto.getPublicKey(alias);
