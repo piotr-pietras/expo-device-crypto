@@ -23,6 +23,11 @@ enum AuthMethod: String {
 
 private let mlDSAKeychainService = "com.devicecrypto.mldsa"
 
+enum KeyPurpose: String {
+  case SIGN = "SIGN"
+  case ENCRYPT = "ENCRYPT"
+}
+
 enum AlgorithmType: String {
   case ML_DSA_65 = "ML_DSA_65"
   case ML_DSA_87 = "ML_DSA_87"
@@ -232,11 +237,18 @@ public class DeviceCryptoModule: Module {
       kSecPrivateKeyAttrs: [
           kSecAttrIsPermanent: true,
           kSecAttrApplicationTag: alias,
-          kSecAttrAccessControl: access
+          kSecAttrAccessControl: access,
+          kSecAttrCanSign: true,
+          kSecAttrCanDerive: false,
+          kSecAttrCanDecrypt: false,
+          kSecAttrCanUnwrap: false
       ],
       kSecPublicKeyAttrs: [
           kSecAttrIsPermanent: true,
-          kSecAttrApplicationTag: alias
+          kSecAttrApplicationTag: alias,
+          kSecAttrCanVerify: true,
+          kSecAttrCanEncrypt: false,
+          kSecAttrCanWrap: false
       ]
     ]
 
@@ -246,7 +258,7 @@ public class DeviceCryptoModule: Module {
     }
   }
 
-  private func buildRSA(alias: String, keySize: Int, reqAuth: Bool, authMethod: AuthMethod, reqUnlocked: Bool) throws {
+  private func buildRSA(alias: String, keySize: Int, purpose: KeyPurpose, reqAuth: Bool, authMethod: AuthMethod, reqUnlocked: Bool) throws {
     let accessFlags: SecAccessControlCreateFlags
     if reqAuth {
       switch authMethod {
@@ -270,17 +282,27 @@ public class DeviceCryptoModule: Module {
       nil
     )!
 
+    let canSign = purpose == .SIGN
+    let canEncrypt = purpose == .ENCRYPT
+
     let attributes: NSDictionary = [
       kSecAttrKeyType: kSecAttrKeyTypeRSA,
       kSecAttrKeySizeInBits: keySize,
       kSecPrivateKeyAttrs: [
           kSecAttrIsPermanent: true,
           kSecAttrApplicationTag: alias,
-          kSecAttrAccessControl: access
+          kSecAttrAccessControl: access,
+          kSecAttrCanSign: canSign,
+          kSecAttrCanDecrypt: canEncrypt,
+          kSecAttrCanDerive: false,
+          kSecAttrCanUnwrap: false
       ],
       kSecPublicKeyAttrs: [
           kSecAttrIsPermanent: true,
-          kSecAttrApplicationTag: alias
+          kSecAttrApplicationTag: alias,
+          kSecAttrCanVerify: canSign,
+          kSecAttrCanEncrypt: canEncrypt,
+          kSecAttrCanWrap: false
       ]
     ]
 
@@ -321,11 +343,18 @@ public class DeviceCryptoModule: Module {
       kSecPrivateKeyAttrs: [
         kSecAttrIsPermanent: true,
         kSecAttrApplicationTag: alias,
-        kSecAttrAccessControl: access
+        kSecAttrAccessControl: access,
+        kSecAttrCanSign: false,
+        kSecAttrCanDerive: true,
+        kSecAttrCanDecrypt: false,
+        kSecAttrCanUnwrap: false
       ],
       kSecPublicKeyAttrs: [
         kSecAttrIsPermanent: true,
-        kSecAttrApplicationTag: alias
+        kSecAttrApplicationTag: alias,
+        kSecAttrCanVerify: false,
+        kSecAttrCanEncrypt: false,
+        kSecAttrCanWrap: false
       ]
     ]
 
@@ -412,25 +441,25 @@ public class DeviceCryptoModule: Module {
       case .ECDSA_SECP256R1_SHA256:
         try self.buildECDSA(alias: alias, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_2048_PKCS1:
-        try self.buildRSA(alias: alias, keySize: 2048, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 2048, purpose: .ENCRYPT, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_2048_OAEP_SHA1:
-        try self.buildRSA(alias: alias, keySize: 2048, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 2048, purpose: .ENCRYPT, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_4096_PKCS1:
-        try self.buildRSA(alias: alias, keySize: 4096, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 4096, purpose: .ENCRYPT, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_4096_OAEP_SHA1:
-        try self.buildRSA(alias: alias, keySize: 4096, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 4096, purpose: .ENCRYPT, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .ECIES_P256_AES256_GCM:
         try self.buildECIES(alias: alias, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .ECIES_P256_CHACHA20_POLY1305:
         try self.buildECIES(alias: alias, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_SHA256:
-        try self.buildRSA(alias: alias, keySize: 2048, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 2048, purpose: .SIGN, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_SHA256_PSS:
-        try self.buildRSA(alias: alias, keySize: 2048, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 2048, purpose: .SIGN, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_4096_SHA256:
-        try self.buildRSA(alias: alias, keySize: 4096, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 4096, purpose: .SIGN, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       case .RSA_4096_SHA256_PSS:
-        try self.buildRSA(alias: alias, keySize: 4096, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
+        try self.buildRSA(alias: alias, keySize: 4096, purpose: .SIGN, reqAuth: reqAuth, authMethod: authMethod!, reqUnlocked: reqUnlocked)
       default:
         throw NSError(
           domain: "DeviceCrypto",
