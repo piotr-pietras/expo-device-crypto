@@ -1,6 +1,7 @@
 import DeviceCrypto, {
   AuthCheckResult,
   AuthMethod,
+  GenerateKeyPairResult,
   SigningAlgorithm,
 } from "expo-device-crypto";
 
@@ -18,11 +19,15 @@ if (authStatus !== AuthCheckResult.AVAILABLE) {
 }
 
 // 2) Generate an auth-protected ML-DSA key pair
-await DeviceCrypto.generateKeyPair(alias, {
+const result = await DeviceCrypto.generateKeyPair(alias, {
   requireAuthentication: true,
   authMethod, // iOS: defined at key generation;
   algorithmType,
 });
+
+if (result === GenerateKeyPairResult.NOT_AVAILABLE) {
+  throw new Error("Features are not supported by this device");
+}
 
 // 3) Optional: share public key with backend
 const publicKeyPem = DeviceCrypto.getPublicKey(alias);
