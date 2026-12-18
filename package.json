@@ -1,7 +1,7 @@
 {
   "name": "expo-device-crypto",
   "version": "1.4.0",
-  "description": "Crypto for Expo using device hardware capabilities",
+  "description": "Hardware-backed signatures and encryption for Expo and React Native. Android Keystore, Secure Enclave, and post-quantum ML-DSA (Dilithium, FIPS 204).",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "scripts": {
@@ -26,6 +26,11 @@
     "secure-enclave",
     "android-keystore",
     "digital-signature",
+    "pqc",
+    "post-quantum",
+    "ml-dsa",
+    "dilithium",
+    "fips204",
     "ecies",
     "ecdsa",
     "secp256r1",
